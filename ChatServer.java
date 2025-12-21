@@ -3,74 +3,71 @@ import java.net.*;
 import java.util.*;
 
 public class ChatServer {
-    private static final int PORT = 8000;
-    private static List<PrintWriter> clientWriters = new ArrayList<>(); // To broadcast messages to all clients
+
+    private static final int PORT = 1234;
+    private static Set<ClientHandler> clients = new HashSet<>();
 
     public static void main(String[] args) {
-        System.out.println("Chat Server is running on port " + PORT);
+        System.out.println("Server started on port " + PORT);
+
         try (ServerSocket serverSocket = new ServerSocket(PORT)) {
+
             while (true) {
-                Socket clientSocket = serverSocket.accept(); // Wait for client connection
-                System.out.println("New client connected: " + clientSocket.getInetAddress().getHostAddress());
-                
-                // Create a new thread for each client
-                ClientHandler handler = new ClientHandler(clientSocket);
-                handler.start();
+                Socket socket = serverSocket.accept();
+                ClientHandler client = new ClientHandler(socket);
+                clients.add(client);
+                client.start();
             }
+
         } catch (IOException e) {
-            System.err.println("Server error: " + e.getMessage());
+            e.printStackTrace();
         }
     }
 
-    private static class ClientHandler extends Thread {
+    static void broadcast(String message) {
+        for (ClientHandler client : clients) {
+            client.sendMessage(message);
+        }
+    }
+
+    static void removeClient(ClientHandler client) {
+        clients.remove(client);
+    }
+
+    static class ClientHandler extends Thread {
+
         private Socket socket;
         private PrintWriter out;
         private BufferedReader in;
 
-        public ClientHandler(Socket socket) {
+        ClientHandler(Socket socket) {
             this.socket = socket;
         }
 
-        @Override
         public void run() {
             try {
-                in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+                in = new BufferedReader(
+                        new InputStreamReader(socket.getInputStream()));
                 out = new PrintWriter(socket.getOutputStream(), true);
-                
-                synchronized (clientWriters) {
-                    clientWriters.add(out); // Add this client's writer for broadcasting
-                }
-                
+
                 String message;
                 while ((message = in.readLine()) != null) {
-                    if (message.equalsIgnoreCase("exit")) {
-                        break;
-                    }
                     System.out.println("Received: " + message);
-                    broadcast(message); // Send to all clients
+                    broadcast(message); // server response
                 }
+
             } catch (IOException e) {
-                System.err.println("Client error: " + e.getMessage());
+                System.out.println("Client disconnected");
             } finally {
+                removeClient(this);
                 try {
-                    if (out != null) {
-                        synchronized (clientWriters) {
-                            clientWriters.remove(out);
-                        }
-                    }
                     socket.close();
-                } catch (IOException e) {
-                    System.err.println("Error closing socket: " + e.getMessage());
-                }
+                } catch (IOException ignored) {}
             }
         }
 
-        private void broadcast(String message) {
-            synchronized (clientWriters) {
-                for (PrintWriter writer : clientWriters) {
-                    writer.println(message);
-                }
-            }
+        void sendMessage(String message) {
+            out.println(message);
         }
     }
 }
